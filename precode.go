@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"sync"
+	"time"
 )
 
 // Generator генерирует последовательность чисел 1,2,3 и т.д. и
@@ -12,21 +13,40 @@ import (
 // вызывается функция fn. Она служит для подсчёта количества и суммы
 // сгенерированных чисел.
 func Generator(ctx context.Context, ch chan<- int64, fn func(int64)) {
-	// 1. Функция Generator
-	// ...
+	defer close(ch) // Закроем канал, когда выйдем из функции
+    var n int64 = 1
+
+    for {
+        select {
+        case <-ctx.Done():
+            return
+        default:
+            fn(n)        // вызываем перед отправкой
+            ch <- n      // отправляем число в канал
+            n++          // следующее число
+        }
+    }
 }
 
 // Worker читает число из канала in и пишет его в канал out.
 func Worker(in <-chan int64, out chan<- int64) {
-	// 2. Функция Worker
-	// ...
+    for {
+        val, ok := <-in
+        if !ok {
+         
+            close(out)
+            return
+        }
+        out <- val     
+        time.Sleep(1 * time.Millisecond) 
+    }
 }
 
 func main() {
 	chIn := make(chan int64)
 
-	// 3. Создание контекста
-	// ...
+	ctx, cancel := context.WithTimeout(context.Background(), 1 * time.Second)// 3. Создание контекста
+	defer cancel()// ...
 
 	// для проверки будем считать количество и сумму отправленных чисел
 	var inputSum int64   // сумма сгенерированных чисел
@@ -53,7 +73,16 @@ func main() {
 	chOut := make(chan int64, NumOut)
 
 	var wg sync.WaitGroup
-
+	wg.Add(NumOut)
+	for i := 0; i < NumOut; i++ {
+		go func(i int, ch <-chan int64) {
+			defer wg.Done()
+			for val := range ch { // читаем из конкретного канала outs[i]
+				chOut <- val
+				amounts[i]++ 
+			}
+			}(i, outs[i])
+		}
 	// 4. Собираем числа из каналов outs
 	// ...
 
@@ -67,7 +96,10 @@ func main() {
 	var count int64 // количество чисел результирующего канала
 	var sum int64   // сумма чисел результирующего канала
 
-	// 5. Читаем числа из результирующего канала
+	for val := range chOut {
+		count++
+		sum += val
+	}// 5. Читаем числа из результирующего канала
 	// ...
 
 	fmt.Println("Количество чисел", inputCount, count)
